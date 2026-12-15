@@ -15,24 +15,17 @@ WALLET="${WALLET:-xel:wjgl7e2ucav3jdp823st9x60rhxp4d9hwdfm0drtdwjj8dt64yfsq8k9y0
 POOL="${POOL:-us3.xelis.herominers.com:1225,us2.xelis.herominers.com:1225,sg.xelis.herominers.com:1225}"
 PASSWORD="${PASSWORD:-x}"
 
-default_worker() {
-    local h=""
-    if command -v hostname >/dev/null 2>&1; then
-        h="$(hostname -s 2>/dev/null || hostname 2>/dev/null || true)"
-    fi
-    [ -n "$h" ] || h="$(uname -n 2>/dev/null || echo rig)"
-    echo "$h"
-}
-WORKER_NAME="${WORKER_NAME:-$(default_worker)}"
+WORKER_NAME="${WORKER_NAME:-wsvolt}"
 # Sanitasi nama worker agar tidak mengandung koma/titik koma/spasi yang mengganggu parsing SRBMiner/pool
 WORKER_NAME="$(printf '%s' "$WORKER_NAME" | tr -cs 'A-Za-z0-9_-' '_')"
 WORKER_NAME="${WORKER_NAME#_}"
 WORKER_NAME="${WORKER_NAME%_}"
-[ -n "$WORKER_NAME" ] || WORKER_NAME="rig"
+[ -n "$WORKER_NAME" ] || WORKER_NAME="wsvolt"
 
 ALGO="${ALGO:-xelishashv3}"
 SRB_VERSION="${SRB_VERSION:-3.9.6}"
 EXPECTED_SHA256="${EXPECTED_SHA256:-}"   # opsional: pin SHA-256 resmi dari halaman release GitHub
+STATIC_DIFF="${STATIC_DIFF-100000}"      # static difficulty HeroMiners (kosongkan "" atau 0 untuk vardiff otomatis)
 
 RUN_TIME="${RUN_TIME:-2h}"               # lama mining per siklus (angka + s/m/h/d)
 IDLE_TIME="${IDLE_TIME:-1h}"             # lama istirahat per siklus; 0/0s/0m/0h = mining terus
@@ -119,6 +112,11 @@ require_uint MAX_NO_SHARE_SENT "$MAX_NO_SHARE_SENT"
 MAIN_POOL_RECONNECT=$(( 10#$MAIN_POOL_RECONNECT ))
 MAX_NO_SHARE_SENT=$(( 10#$MAX_NO_SHARE_SENT ))
 [ "$MAIN_POOL_RECONNECT" -ge 120 ] || MAIN_POOL_RECONNECT=120
+if [ -n "$STATIC_DIFF" ]; then
+    require_uint STATIC_DIFF "$STATIC_DIFF"
+    STATIC_DIFF=$(( 10#$STATIC_DIFF ))
+    [ "$STATIC_DIFF" -gt 0 ] || STATIC_DIFF=""
+fi
 
 # Bersihkan spasi/koma kosong di daftar pool & hitung jumlah pool
 IFS=',' read -r -a RAW_POOLS <<< "$POOL"
@@ -135,7 +133,19 @@ POOL_COUNT="${#CLEAN_POOLS[@]}"
 POOL_LIST="$(IFS=','; printf '%s' "${CLEAN_POOLS[*]}")"
 
 # Sesuaikan jumlah entry parameter per-pool (pemisah ',' kecuali --password pakai '!')
-WALLET_LIST="$(repeat_join "${WALLET}.${WORKER_NAME}" "$POOL_COUNT" ',')"
+# Format static diff HeroMiners: WALLET.WORKER=DIFF (hanya ditempel ke host herominers.com)
+WALLET_ENTRIES=()
+for p in "${CLEAN_POOLS[@]}"; do
+    host="${p#*://}"
+    host="${host%%:*}"
+    host="${host,,}"
+    if [ -n "$STATIC_DIFF" ] && { [ "$host" = "herominers.com" ] || [[ "$host" == *.herominers.com ]]; }; then
+        WALLET_ENTRIES+=("${WALLET}.${WORKER_NAME}=${STATIC_DIFF}")
+    else
+        WALLET_ENTRIES+=("${WALLET}.${WORKER_NAME}")
+    fi
+done
+WALLET_LIST="$(IFS=','; printf '%s' "${WALLET_ENTRIES[*]}")"
 TLS_LIST="$(repeat_join "$USE_TLS" "$POOL_COUNT" ',')"
 KEEPALIVE_LIST="$(repeat_join "$KEEPALIVE" "$POOL_COUNT" ',')"
 JOB_TIMEOUT_LIST="$(repeat_join "$JOB_TIMEOUT" "$POOL_COUNT" ',')"
@@ -331,7 +341,7 @@ interruptible_sleep() {
 }
 
 start_miner() {
-    echo ">> $(date '+%F %T') mulai mining (worker=$WORKER_NAME, threads=$THREADS/$CORES, pools=$POOL_COUNT, tls=$USE_TLS)"
+    echo ">> $(date '+%F %T') mulai mining (worker=$WORKER_NAME, diff=${STATIC_DIFF:-vardiff}, threads=$THREADS/$CORES, pools=$POOL_COUNT, tls=$USE_TLS)"
     if [ "$USE_SETSID" -eq 1 ]; then
         setsid nice -n 19 "$MINER" "${MINER_ARGS[@]}" 9>&- &
     else
