@@ -13,7 +13,7 @@ for c in wget tar gzip md5sum nproc tr mktemp date sleep; do
     }
 done
 
-POOL="${POOL:-xtm-rx-us.kryptex.network:8038}"
+POOL="${POOL:-xtm-rx-us.kryptex.network:7038}"
 MINER_USERNAME="${MINER_USERNAME:-krxX82WVJ2.wsrig}"
 if [ -z "$MINER_USERNAME" ]; then
     echo "Error: MINER_USERNAME must not be empty." >&2
