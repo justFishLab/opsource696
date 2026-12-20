@@ -27,6 +27,33 @@ SRB_VERSION="${SRB_VERSION:-3.9.6}"
 EXPECTED_SHA256="${EXPECTED_SHA256:-}"   # opsional: pin SHA-256 resmi dari halaman release GitHub
 STATIC_DIFF="${STATIC_DIFF-100000}"      # static difficulty HeroMiners (kosongkan "" atau 0 untuk vardiff otomatis)
 
+# Huge pages dan batas memori terkunci. 128 halaman biasanya setara 256 MiB.
+# Alokasi bersifat global untuk host dan tidak dikurangi saat skrip berhenti.
+HUGE_PAGES="${HUGE_PAGES:-128}"
+if ! [[ "$HUGE_PAGES" =~ ^[0-9]+$ ]]; then
+    echo "Error: HUGE_PAGES harus bilangan bulat non-negatif." >&2
+    exit 1
+fi
+HUGE_PAGES=$((10#$HUGE_PAGES))
+if [ "$HUGE_PAGES" -gt 0 ]; then
+    HP_FILE=/proc/sys/vm/nr_hugepages
+    if [ -r "$HP_FILE" ] && [ -w "$HP_FILE" ]; then
+        CURRENT_HP=$(<"$HP_FILE")
+        if [ "$CURRENT_HP" -lt "$HUGE_PAGES" ]; then
+            echo "$HUGE_PAGES" > "$HP_FILE" || echo "Peringatan: alokasi huge pages gagal." >&2
+        fi
+        echo ">> Huge pages tersedia di konfigurasi kernel: $(<"$HP_FILE") (target minimal: $HUGE_PAGES)."
+    else
+        echo "Peringatan: tidak dapat mengatur $HP_FILE; periksa izin host/container." >&2
+    fi
+fi
+if ulimit -l unlimited 2>/dev/null; then
+    echo ">> Batas locked memory: unlimited."
+else
+    echo ">> Peringatan: tidak dapat menaikkan batas locked memory; saat ini: $(ulimit -l)." >&2
+    echo ">> Jika memakai systemd, periksa LimitMEMLOCK pada unit layanan." >&2
+fi
+
 CORES="$(nproc)"
 THREADS="${THREADS:-$CORES}"  # gunakan semua CPU logis yang tersedia secara default
 if ! [[ "$THREADS" =~ ^[0-9]+$ ]]; then
