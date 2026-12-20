@@ -28,7 +28,7 @@ EXPECTED_SHA256="${EXPECTED_SHA256:-}"   # opsional: pin SHA-256 resmi dari hala
 STATIC_DIFF="${STATIC_DIFF-100000}"      # static difficulty HeroMiners (kosongkan "" atau 0 untuk vardiff otomatis)
 
 CORES="$(nproc)"
-THREADS="${THREADS:-$(( CORES / 2 ))}"
+THREADS="${THREADS:-$CORES}"  # gunakan semua CPU logis yang tersedia secara default
 if ! [[ "$THREADS" =~ ^[0-9]+$ ]]; then
     echo "Error: THREADS harus berupa bilangan bulat non-negatif (dapat: '$THREADS')." >&2
     exit 1
