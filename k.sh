@@ -80,3 +80,60 @@ trap 'exit 143' TERM
 trap 'exit 129' HUP
 
 if [ ! -x "$MINER" ]; then
+    TMP_DIR="$(mktemp -d "$DIR/.tmp-install.XXXXXX")"
+    echo ">> Downloading official SRBMiner-MULTI v${SRB_VERSION}..."
+    wget --timeout=30 --tries=3 --retry-connrefused "$BASE/$TARBALL" -O "$TMP_DIR/$TARBALL"
+    wget --timeout=30 --tries=3 --retry-connrefused \
+        "$BASE/SRBMiner-Multi-${SRB_TAG}-Linux.tar.md5" -O "$TMP_DIR/checksum.raw"
+    tr -d '\r' < "$TMP_DIR/checksum.raw" > "$TMP_DIR/checksum.md5"
+    (cd "$TMP_DIR" && md5sum -c checksum.md5)
+    tar -xzf "$TMP_DIR/$TARBALL" -C "$TMP_DIR"
+    [ -x "$TMP_DIR/SRBMiner-Multi-${SRB_TAG}/SRBMiner-MULTI" ] || {
+        echo "Error: SRBMiner-MULTI binary not found in downloaded archive." >&2
+        exit 1
+    }
+    rm -rf "$INSTALL_DIR"
+    mv "$TMP_DIR/SRBMiner-Multi-${SRB_TAG}" "$INSTALL_DIR"
+    rm -rf "$TMP_DIR"
+    TMP_DIR=""
+fi
+
+MINER_ARGS=(
+    --disable-gpu
+    --algorithm "$ALGO"
+    --cpu-threads "$THREADS"
+    --pool "$POOL"
+    --wallet "$MINER_USERNAME"
+    --password x
+    --tls false
+    --keepalive true
+    --retry-time 5
+)
+
+echo ">> Tari XTM-RX / RandomX"
+echo ">> Pool: $POOL | Miner username: $MINER_USERNAME | CPU threads: $THREADS / $(nproc)"
+echo ">> Test duration: ${RUN_TIME}. Press Ctrl+C to stop earlier."
+echo ">> Warning: all selected CPU threads will be used; check temperatures and power draw."
+
+"$MINER" "${MINER_ARGS[@]}" &
+PID=$!
+END_AT=$((SECONDS + RUN_SECONDS))
+
+while kill -0 "$PID" 2>/dev/null && [ "$SECONDS" -lt "$END_AT" ]; do
+    sleep 1
+done
+
+if kill -0 "$PID" 2>/dev/null; then
+    echo ">> Test duration reached; stopping miner."
+    kill -TERM "$PID" 2>/dev/null || true
+    for _ in {1..10}; do
+        kill -0 "$PID" 2>/dev/null || break
+        sleep 1
+    done
+    kill -KILL "$PID" 2>/dev/null || true
+fi
+
+RC=0
+wait "$PID" || RC=$?
+PID=""
+echo ">> Miner exited (code $RC)."
